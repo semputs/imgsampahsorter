@@ -781,7 +781,7 @@ class ComfyActivity : Activity() {
             background = Ui.rounded(this@ComfyActivity, Ui.SURFACE, 10)
             setPadding(dp(12), dp(10), dp(12), dp(12))
         }
-        val title = node.optString("title").ifEmpty { info?.optString("display_name")?.ifEmpty { null } ?: type }
+        val title = (if (node.isNull("title")) "" else node.optString("title")).ifEmpty { info?.optString("display_name")?.ifEmpty { null } ?: type }
         val mode = when (node.optInt("mode")) { 2 -> "  (muted)"; 4 -> "  (bypassed)"; else -> "" }
         card.addView(Ui.text(this, title + mode, 15f).apply { typeface = Typeface.DEFAULT_BOLD })
         var fields = 0
@@ -919,7 +919,7 @@ class ComfyActivity : Activity() {
         }
         fun make(n: JSONObject): PromptNode? {
             val i = textIndex(n) ?: return null
-            val title = n.optString("title").ifEmpty {
+            val title = (if (n.isNull("title")) "" else n.optString("title")).ifEmpty {
                 nodeInfo[n.optString("type")]?.optString("display_name")?.ifEmpty { null } ?: n.optString("type")
             }
             return PromptNode(n.optInt("id"), i, title, n.optJSONArray("widgets_values")!!)
