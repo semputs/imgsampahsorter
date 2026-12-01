@@ -1269,12 +1269,38 @@ class ComfyActivity : Activity() {
         setupWeb()
         val w = web ?: return cb("error: not connected")
         pendingCb?.invoke("error: replaced by a newer request")
-        pendingCb = cb
         val nameJs = if (name == null) "null" else JSONObject.quote(name.removeSuffix(".json"))
         val itemsJs = JSONArray().apply {
             items.forEach { (job, q) -> put(JSONObject().put("wf", job).put("q", q)) }
         }.toString()
-        val js = """
+        // The page learns which node types exist only when it loads. If ComfyUI got new custom
+        // nodes since then, reload the page once and try again.
+        var reloaded = false
+        lateinit var wrapped: (String) -> Unit
+        wrapped = { msg ->
+            if (msg == "reload" && !reloaded) {
+                reloaded = true
+                pendingCb = wrapped
+                pendingJs = jobsJs(itemsJs, nameJs, allowReload = false)
+                w.loadUrl(ComfyApi.base(this) + "/", mapOf("X-ISB-Token" to ComfyApi.code(this)))
+            } else cb(if (msg == "reload") "error: appgentic5 is missing some nodes. Restart it on the PC." else msg)
+        }
+        pendingCb = wrapped
+        val js = jobsJs(itemsJs, nameJs, allowReload = true)
+        pendingJs = js
+        if (w.url == null) w.loadUrl(ComfyApi.base(this) + "/", mapOf("X-ISB-Token" to ComfyApi.code(this)))
+        else w.evaluateJavascript(js, null)
+        main.postDelayed({
+            if (pendingCb === wrapped) {
+                pendingJs = null
+                pendingCb = null
+                cb("error: Timed out waiting for appgentic5. Is it still starting on the PC?")
+            }
+        }, 240_000L + 5_000L * items.size)
+    }
+
+    private fun jobsJs(itemsJs: String, nameJs: String, allowReload: Boolean): String {
+        return """
             (async () => {
               const done = (m) => { try { IsbBridge.done(String(m)); } catch (e) {} };
               if (window.__isbBusy) return; window.__isbBusy = true;
@@ -1287,6 +1313,21 @@ class ComfyActivity : Activity() {
                 }
                 if (!app || !app.graph) { done('error: The appgentic5 page did not finish loading. Is appgentic5 running on the PC?'); return; }
                 const items = $itemsJs;
+                const LG = window.LiteGraph || (window.comfyAPI && window.comfyAPI.litegraph && window.comfyAPI.litegraph.LiteGraph);
+                if (LG && LG.registered_node_types) {
+                  const missing = new Set();
+                  for (const it of items) {
+                    const subs = new Set(((it.wf.definitions || {}).subgraphs || []).map(g => g.id));
+                    for (const n of (it.wf.nodes || [])) {
+                      if (n.type && !subs.has(n.type) && !LG.registered_node_types[n.type]) missing.add(n.type);
+                    }
+                  }
+                  if (missing.size) {
+                    if ($allowReload) { done('reload'); return; }
+                    done('error: appgentic5 on the PC is missing these nodes: ' + [...missing].join(', ') + '. Restart it on the PC, or install them.');
+                    return;
+                  }
+                }
                 let queued = 0;
                 for (const it of items) {
                   try { await app.loadGraphData(it.wf, true, true, $nameJs); }
@@ -1307,16 +1348,6 @@ class ComfyActivity : Activity() {
               finally { window.__isbBusy = false; }
             })();
         """.trimIndent()
-        pendingJs = js
-        if (w.url == null) w.loadUrl(ComfyApi.base(this) + "/", mapOf("X-ISB-Token" to ComfyApi.code(this)))
-        else w.evaluateJavascript(js, null)
-        main.postDelayed({
-            if (pendingCb === cb) {
-                pendingJs = null
-                pendingCb = null
-                cb("error: Timed out waiting for appgentic5. Is it still starting on the PC?")
-            }
-        }, 120_000L + 5_000L * items.size)
     }
 
     /**
