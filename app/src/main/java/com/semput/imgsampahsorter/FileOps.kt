@@ -9,14 +9,21 @@ object FileOps {
     const val TRASH = "trash"
 
     private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+    private val VIDEO_EXT = setOf("mp4", "webm", "mov", "mkv", "3gp", "m4v")
+    private val AUDIO_EXT = setOf("mp3", "flac", "wav", "ogg", "opus", "m4a", "aac")
 
     val nameOrder: Comparator<File> = compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
 
-    fun isImage(f: File): Boolean =
-        f.isFile && !f.name.startsWith(".") && f.extension.lowercase() in IMAGE_EXT
+    fun isImage(f: File): Boolean = f.extension.lowercase() in IMAGE_EXT
+    fun isVideo(f: File): Boolean = f.extension.lowercase() in VIDEO_EXT
+    fun isAudio(f: File): Boolean = f.extension.lowercase() in AUDIO_EXT
 
-    fun listImages(dir: File): MutableList<File> =
-        (dir.listFiles()?.filter { isImage(it) } ?: emptyList())
+    /** Anything the sorter can show or play: images, videos and audio. */
+    fun isMedia(f: File): Boolean =
+        f.isFile && !f.name.startsWith(".") && (isImage(f) || isVideo(f) || isAudio(f))
+
+    fun listMedia(dir: File): MutableList<File> =
+        (dir.listFiles()?.filter { isMedia(it) } ?: emptyList())
             .sortedWith(nameOrder)
             .toMutableList()
 
@@ -68,13 +75,13 @@ object FileOps {
     class MergeResult(val moved: Int, val renamed: Int, val failed: Int, val changed: List<File>)
 
     /**
-     * Move every image from [sources] into [dest]. If a name is already taken it becomes
+     * Move every image / video / audio file from [sources] into [dest]. If a name is already taken it becomes
      * name_1.jpg, name_2.jpg... Source folders left completely empty are removed.
      */
     fun merge(sources: List<File>, dest: File, onProgress: (Int, Int) -> Unit): MergeResult {
         dest.mkdirs()
         val work = sources.filter { it.absolutePath != dest.absolutePath }
-            .flatMap { src -> listImages(src) }
+            .flatMap { src -> listMedia(src) }
         var moved = 0
         var renamed = 0
         var failed = 0

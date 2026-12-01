@@ -1,6 +1,6 @@
 # ImgSampah Sorter
 
-Android app for sorting a folder of images fast with swipes.
+Android app for sorting a folder of images fast with swipes. Videos and audio files (mp4, webm, mov, mp3, flac, wav, ogg…) are sorted the same way and play in a loop with a play / pause bar; double-tap toggles play.
 
 | Gesture | Action |
 |---|---|
@@ -36,7 +36,7 @@ Every push to `main` builds a new release automatically (GitHub Actions). New ve
 
 ## ComfyUI remote (PC + phone)
 
-Control ComfyUI on your Windows PC from the app's **🎨 ComfyUI** screen: duplicate / rename / delete saved workflows, quick-edit values (prompts, seed, steps, size…) and generate, use the full ComfyUI node editor, re-save workflows from recent runs, stop / clear the queue. Images in the output subfolders you choose are **moved** to `Pictures/ComfyUI/` on the phone (deleted from the PC only after the phone has the whole file), ready for the swipe sorter.
+Control ComfyUI on your Windows PC from the app's **🎨 ComfyUI** screen: duplicate / rename / delete saved workflows, quick-edit values (prompts, seed, steps, size…) and generate, use the full ComfyUI node editor, re-save workflows from recent runs, stop / clear the queue. Images, videos and audio files in the output subfolders you choose are **moved** to `Pictures/ComfyUI/` on the phone (deleted from the PC only after the phone has the whole file), ready for the swipe sorter.
 
 ### PC setup (once)
 

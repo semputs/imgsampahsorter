@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         root.addView(Ui.text(this, dir?.absolutePath ?: "Storage", 13f, Ui.TEXT_DIM), gap(20))
 
         if (dir != null) {
-            val count = FileOps.listImages(dir).size
+            val count = FileOps.listMedia(dir).size
             val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             buttons.addView(Ui.button(
                 this,
@@ -348,7 +348,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmMerge(sources: List<File>, dest: File) {
-        val count = sources.sumOf { FileOps.listImages(it).size }
+        val count = sources.sumOf { FileOps.listMedia(it).size }
         AlertDialog.Builder(this)
             .setTitle("Merge $count images?")
             .setMessage(

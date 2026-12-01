@@ -6,6 +6,10 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.SeekBar
+import android.widget.VideoView
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -63,6 +67,15 @@ class SorterActivity : Activity() {
     private lateinit var doneText: TextView
     private lateinit var doneTrashButton: TextView
 
+    // Video / audio playback
+    private lateinit var player: VideoView
+    private lateinit var mediaBar: LinearLayout
+    private lateinit var playButton: TextView
+    private lateinit var seek: SeekBar
+    private lateinit var timeText: TextView
+    private var playing: File? = null
+    private val ticker = Handler(Looper.getMainLooper())
+
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private val posKey get() = "pos:" + dir.absolutePath
 
@@ -85,6 +98,7 @@ class SorterActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        if (::player.isInitialized && player.isPlaying) { player.pause(); updatePlayButton() }
         prefs.edit().putString(posKey, images.getOrNull(index)?.name).apply()
     }
 
@@ -98,6 +112,8 @@ class SorterActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         if (::loader.isInitialized) loader.shutdown()
+        ticker.removeCallbacksAndMessages(null)
+        if (::player.isInitialized) player.stopPlayback()
     }
 
     // ---------------------------------------------------------------- UI
@@ -121,6 +137,11 @@ class SorterActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
         root.addView(imageView, FrameLayout.LayoutParams(match, match))
+
+        // Plays the current video / audio file. Follows the picture's swipe movement.
+        player = VideoView(this).apply { visibility = View.GONE }
+        root.addView(player, FrameLayout.LayoutParams(match, match, Gravity.CENTER))
+        imageView.animate().setUpdateListener { followPicture() }
 
         message = Ui.text(this, "", 16f, Ui.TEXT_DIM).apply {
             gravity = Gravity.CENTER
@@ -170,6 +191,33 @@ class SorterActivity : Activity() {
             setBackgroundColor(Color.parseColor("#AA000000"))
             setPadding(dp(12), dp(8), dp(12), dp(14))
         }
+        // Play / pause + position, only shown for video and audio files.
+        mediaBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(8))
+        }
+        playButton = Ui.button(this, "⏸", Ui.BLUE).apply {
+            textSize = 18f
+            setPadding(dp(18), dp(6), dp(18), dp(6))
+            setOnClickListener { togglePlay() }
+        }
+        mediaBar.addView(playButton)
+        seek = SeekBar(this).apply {
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser) { player.seekTo(p); updateTime() }
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+        }
+        mediaBar.addView(seek, LinearLayout.LayoutParams(0, wrap, 1f).apply { leftMargin = dp(8) })
+        timeText = Ui.text(this, "", 12f, Ui.TEXT_DIM)
+        mediaBar.addView(timeText)
+        bottomBar.addView(mediaBar, LinearLayout.LayoutParams(match, wrap))
+
         bottomBar.addView(
             Ui.text(this, "↓ trash   ↑ good   ← → browse   pinch / double-tap: zoom   tap: hide   tap counter: jump", 12f, Ui.TEXT_DIM)
                 .apply { gravity = Gravity.CENTER },
@@ -211,7 +259,7 @@ class SorterActivity : Activity() {
     }
 
     private fun reload(keepName: String?) {
-        images = FileOps.listImages(dir)
+        images = FileOps.listMedia(dir)
         index = images.indexOfFirst { it.name == keepName }.coerceAtLeast(0)
         resetView()
         show()
@@ -226,6 +274,7 @@ class SorterActivity : Activity() {
         hidePeek()
 
         if (images.isEmpty()) {
+            stopMedia()
             imageView.setImageDrawable(null)
             message.visibility = View.GONE
             info.text = "0 images left\n${dir.name}"
@@ -243,6 +292,13 @@ class SorterActivity : Activity() {
         info.text = "${index + 1} / ${images.size}   ·   ✓ $goodCount  🗑 $trashCount\n${f.name}"
 
         message.visibility = View.GONE
+        if (!FileOps.isImage(f)) {
+            imageView.setImageDrawable(null)
+            startMedia(f)
+            for (o in intArrayOf(1, -1, 2)) images.getOrNull(index + o)?.let { loader.prefetch(it) }
+            return
+        }
+        stopMedia()
         val cached = loader.cached(f)
         if (cached != null) {
             imageView.setImageBitmap(cached)
@@ -258,6 +314,90 @@ class SorterActivity : Activity() {
             }
         }
         for (o in intArrayOf(1, -1, 2)) images.getOrNull(index + o)?.let { loader.prefetch(it) }
+    }
+
+    // ---------------------------------------------------------------- video / audio
+
+    private fun currentIsImage() = images.getOrNull(index)?.let { FileOps.isImage(it) } ?: true
+
+    /** Start playing [f] (looping) with the play bar showing. Audio gets a big label instead of a picture. */
+    private fun startMedia(f: File) {
+        if (FileOps.isAudio(f)) {
+            message.text = "🎵\n\n${f.name}"
+            message.visibility = View.VISIBLE
+        }
+        if (playing == f) return
+        stopMedia()
+        playing = f
+        mediaBar.visibility = View.VISIBLE
+        seek.progress = 0
+        timeText.text = ""
+        player.visibility = View.VISIBLE
+        player.setOnPreparedListener { mp ->
+            if (playing != f) return@setOnPreparedListener
+            mp.isLooping = true
+            seek.max = player.duration.coerceAtLeast(0)
+            updateTime()
+            updatePlayButton()
+        }
+        player.setOnErrorListener { _, _, _ ->
+            if (playing == f) {
+                message.text = "Can't play this file\n${f.name}\n\nYou can still sort it."
+                message.visibility = View.VISIBLE
+            }
+            true
+        }
+        player.setVideoPath(f.absolutePath)
+        player.start()
+        updatePlayButton()
+        tick()
+    }
+
+    private fun stopMedia() {
+        if (playing == null) return
+        playing = null
+        ticker.removeCallbacksAndMessages(null)
+        player.stopPlayback()
+        player.visibility = View.GONE
+        mediaBar.visibility = View.GONE
+    }
+
+    private fun togglePlay() {
+        if (playing == null) return
+        if (player.isPlaying) player.pause() else player.start()
+        updatePlayButton()
+    }
+
+    private fun updatePlayButton() { playButton.text = if (player.isPlaying) "⏸" else "▶" }
+
+    private fun fmt(ms: Int): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+
+    private fun updateTime() {
+        val d = player.duration
+        timeText.text = if (d > 0) "${fmt(player.currentPosition)} / ${fmt(d)}" else ""
+    }
+
+    private fun tick() {
+        ticker.removeCallbacksAndMessages(null)
+        ticker.postDelayed(object : Runnable {
+            override fun run() {
+                if (playing == null) return
+                if (player.duration > 0) { seek.max = player.duration; seek.progress = player.currentPosition }
+                updateTime()
+                updatePlayButton()
+                ticker.postDelayed(this, 300)
+            }
+        }, 300)
+    }
+
+    /** Keep the player (and audio label) moving with the picture while swiping. */
+    private fun followPicture() {
+        player.translationX = imageView.translationX
+        player.translationY = imageView.translationY
+        if (playing != null && FileOps.isAudio(playing!!)) {
+            message.translationX = imageView.translationX
+            message.translationY = imageView.translationY
+        }
     }
 
     /** Put [f]'s picture into the peek view (the neighbour that slides in alongside). */
@@ -378,6 +518,8 @@ class SorterActivity : Activity() {
         imageView.scaleX = 1f; imageView.scaleY = 1f
         imageView.translationX = 0f; imageView.translationY = 0f
         imageView.alpha = 1f
+        message.translationX = 0f; message.translationY = 0f
+        followPicture()
     }
 
     // ---------------------------------------------------------------- gestures
@@ -394,7 +536,7 @@ class SorterActivity : Activity() {
     private val scaleDetector by lazy {
         ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
-                if (busy || images.isEmpty()) return false
+                if (busy || images.isEmpty() || !currentIsImage()) return false
                 if (axis == 1 || axis == 2) {
                     // A swipe had started — cancel it and zoom instead.
                     imageView.translationX = 0f; imageView.translationY = 0f
@@ -424,6 +566,7 @@ class SorterActivity : Activity() {
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (busy || images.isEmpty()) return true
+                if (!currentIsImage()) { togglePlay(); return true }
                 if (zoomed()) animateZoomTo(1f, e.x, e.y) else animateZoomTo(2.5f, e.x, e.y)
                 return true
             }
@@ -520,6 +663,7 @@ class SorterActivity : Activity() {
         }
         if (busy) return
         handleTouch(e)
+        followPicture()
         // Detectors run after, so a double-tap zoom isn't cancelled by the touch-down handling.
         scaleDetector.onTouchEvent(e)
         tapDetector.onTouchEvent(e)

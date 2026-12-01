@@ -66,6 +66,12 @@ class ImageLoader(private val target: Int) {
     }
 
     private fun decode(file: File): Bitmap? {
+        if (FileOps.isAudio(file)) return null
+        if (FileOps.isVideo(file)) {
+            // Still frame for the swipe preview; the sorter plays the video itself.
+            if (Build.VERSION.SDK_INT < 29) return null
+            return android.media.ThumbnailUtils.createVideoThumbnail(file, android.util.Size(target, target), null)
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             val src = ImageDecoder.createSource(file)
             return ImageDecoder.decodeBitmap(src) { decoder, info, _ ->

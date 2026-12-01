@@ -1135,8 +1135,8 @@ class ComfyActivity : Activity() {
                     var firstImage = ""
                     var imageCount = 0
                     item.optJSONObject("outputs")?.let { outs ->
-                        for (k in outs.keys()) {
-                            val imgs = outs.optJSONObject(k)?.optJSONArray("images") ?: continue
+                        for (k in outs.keys()) for (kind in listOf("images", "gifs", "videos", "audio")) {
+                            val imgs = outs.optJSONObject(k)?.optJSONArray(kind) ?: continue
                             if (imgs.length() == 0) continue
                             imageCount += imgs.length()
                             if (firstImage.isEmpty()) {
@@ -1147,9 +1147,9 @@ class ComfyActivity : Activity() {
                     }
                     val ok = item.optJSONObject("status")?.optString("status_str") == "success"
                     val took = if (ts > 0 && endTs >= ts) "  ·  took " + fmtSecs((endTs - ts) / 1000.0) else ""
-                    val count = if (imageCount > 1) "  ·  $imageCount images" else ""
+                    val count = if (imageCount > 1) "  ·  $imageCount files" else ""
                     val label = (if (ts > 0) fmt.format(Date(ts)) else id.take(8)) + took + count +
-                        (if (ok) "" else "  ⚠") + "\n" + firstImage.ifEmpty { "(no image)" }
+                        (if (ok) "" else "  ⚠") + "\n" + firstImage.ifEmpty { "(no output file)" }
                     box.addView(TextView(this).apply {
                         text = label
                         textSize = 15f
