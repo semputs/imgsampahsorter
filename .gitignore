@@ -5,3 +5,4 @@ local.properties
 .idea/
 *.iml
 __pycache__/
+release-apk/

@@ -28,7 +28,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
-VERSION = "2.5"
+VERSION = "2.6"
 APP_DIR = Path(os.environ.get("ISB_APP_DIR") or (Path(os.environ.get("LOCALAPPDATA", ".")) / "ImgSampahBridge"))
 PORT = int(os.environ.get("ISB_PORT", "8190"))
 COMFY_PORT = int(os.environ.get("ISB_COMFY_PORT", "8188"))
@@ -689,13 +689,14 @@ async def h_ack(request):
     return web.json_response({"ok": True})
 
 
-COUNTER_RE = re.compile(r"^(?P<prefix>.+)_(?P<n>\d{5,})_(?:\..*)?$")
+# Images are saved as prefix_00012_.png, audio as prefix_00012.flac (no trailing underscore).
+COUNTER_RE = re.compile(r"^(?P<prefix>.+)_(?P<n>\d{5,})_?(?:\..*)?$")
 MARKER_EXT = ".isbcounter"
 
 
 def keep_counter(moved: Path):
     """
-    ComfyUI's SaveImage numbers files by looking at what is already in the folder
+    ComfyUI's SaveImage / SaveAudio number files by looking at what is already in the folder
     (prefix_00012_.png -> next is 00013). Once images move to the phone the folder is
     empty and numbering restarts at 00001. Leave one tiny marker per prefix holding the
     highest number, which ComfyUI counts but which isn't an image (so never synced).
